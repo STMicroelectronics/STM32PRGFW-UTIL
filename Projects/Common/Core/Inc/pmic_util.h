@@ -46,7 +46,8 @@ typedef struct __attribute__((aligned(4)))
   uint8_t    NVMStartAddress;
   uint8_t    NVMSRRegisterAddr;
   uint8_t    NVMCRRegisterAddr;
-} pmic_data_t;
+}
+pmic_data_t;
 
 /* Exported constants --------------------------------------------------------*/
 

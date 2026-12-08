@@ -28,6 +28,10 @@ This firmware contains a minimal set of drivers based on STM32CubeMP1xx and STM3
 
 ## **Update History**
 
+**V1.2.2 / 7-December-2026**
+- Special handling for non reloadable fuses in MP25/3/1
+- STPMIC1 I2C address update fixed.
+
 **V1.2.1 / 24-September-2026**
 
 -  Linux environment build fixes. 
@@ -54,8 +58,8 @@ This firmware contains a minimal set of drivers based on STM32CubeMP1xx and STM3
 
 This software release is compatible with:
 
--   STM32CubeIDE_1.19.0
--   STM32CubeProgrammer_v2.20.0
+-   STM32CubeIDE_2.3.0
+-   STM32CubeProgrammer_v2.24.0
 
 ## Known limitations
 

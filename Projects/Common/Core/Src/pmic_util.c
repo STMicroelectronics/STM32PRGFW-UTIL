@@ -35,6 +35,8 @@ static const pmic_data_t pmic_database[PMIC_MAX] =
 };
 
 static uint32_t nvm_id = 0U;
+static uint32_t stpmic1_special_handling = 0; /*i2c address write takes immediate effect in stpmic1 */
+static uint8_t stpmic1_i2c_add;
 /* Private function prototypes -----------------------------------------------*/
 /* Functions Definition ------------------------------------------------------*/
 
@@ -109,6 +111,16 @@ void PMIC_Util_ReadWrite(uint8_t *addr, pmic_nvm_ops_t ops, pmic_data_t *pmic_da
 {
   uint8_t data;
   uint16_t count = 0U;
+  uint16_t address;
+
+  if (stpmic1_special_handling == 1)
+  {
+    address = stpmic1_i2c_add;
+  }
+  else
+  {
+    address = PMIC_I2C_ADDRESS;
+  }
 
   if ((pmic_data == NULL) || (addr == NULL))
   {
@@ -120,7 +132,7 @@ void PMIC_Util_ReadWrite(uint8_t *addr, pmic_nvm_ops_t ops, pmic_data_t *pmic_da
     case PMIC_SHADOW_READ:
       for (uint8_t idx = 0; idx < pmic_data->NVMSize; idx++)
       {
-        if (HAL_I2C_Mem_Read(&hi2c, PMIC_I2C_ADDRESS,
+        if (HAL_I2C_Mem_Read(&hi2c, address,
                              (pmic_data->NVMStartAddress) + idx, I2C_MEMADD_SIZE_8BIT, &data, 1, 1000) == 0U)
         {
           *(addr + idx) = data;
@@ -135,14 +147,20 @@ void PMIC_Util_ReadWrite(uint8_t *addr, pmic_nvm_ops_t ops, pmic_data_t *pmic_da
     case PMIC_SHADOW_WRITE:
       for (uint8_t idx = 0; idx < pmic_data->NVMSize; idx++)
       {
-        if (HAL_I2C_Mem_Read(&hi2c, PMIC_I2C_ADDRESS,
+        if (HAL_I2C_Mem_Read(&hi2c, address,
                              (pmic_data->NVMStartAddress) + idx, I2C_MEMADD_SIZE_8BIT, &data, 1, 1000) == 0U)
         {
           if (data != *(addr + idx))
           {
             data = *(addr + idx);
-            HAL_I2C_Mem_Write(&hi2c, PMIC_I2C_ADDRESS, (pmic_data->NVMStartAddress) + idx,
+            HAL_I2C_Mem_Write(&hi2c, address, (pmic_data->NVMStartAddress) + idx,
                               I2C_MEMADD_SIZE_8BIT, &data, 1, 1000);
+
+            if ((stpmic1_special_handling == 1) && ((pmic_data->NVMStartAddress) + idx == 0xFF))
+            {
+              stpmic1_i2c_add = ((data & 0x7FU) << 1); /* update i2c address */
+              address = stpmic1_i2c_add;
+            }
           }
           else
           {
@@ -164,16 +182,23 @@ void PMIC_Util_ReadWrite(uint8_t *addr, pmic_nvm_ops_t ops, pmic_data_t *pmic_da
   if (ops == PMIC_SHADOW_WRITE)
   {
 
-    data = 0xfd;
+    if (stpmic1_special_handling == 1)
+    {
+      data = 0x01; /* based on stpmic1 datasheet */
+    }
+    else
+    {
+      data = 0xfd;
+    }
 
-    HAL_I2C_Mem_Write(&hi2c, PMIC_I2C_ADDRESS, pmic_data->NVMCRRegisterAddr, I2C_MEMADD_SIZE_8BIT, &data, 1, 100);
+    HAL_I2C_Mem_Write(&hi2c, address, pmic_data->NVMCRRegisterAddr, I2C_MEMADD_SIZE_8BIT, &data, 1, 1000);
 
     count = PMIC_SR_REG_TIMEOUT;
 
     for (count = 0; count < PMIC_SR_REG_TIMEOUT; count++)
     {
 
-      HAL_I2C_Mem_Read(&hi2c, PMIC_I2C_ADDRESS, pmic_data->NVMSRRegisterAddr, I2C_MEMADD_SIZE_8BIT, &data, 1, 100);
+      HAL_I2C_Mem_Read(&hi2c, address, pmic_data->NVMSRRegisterAddr, I2C_MEMADD_SIZE_8BIT, &data, 1, 1000);
 
       if ((PMIC_NVM_BUSY_MSK & data) == 0U)
       {
@@ -215,6 +240,15 @@ uint32_t PMIC_Util_Detect_PMIC(pmic_data_t *pmic_detected)
       {
         memcpy(pmic_detected, &pmic_database[idx], sizeof(pmic_data_t));
         nvm_id = data;
+        if (pmic_database[idx].Identifier == 0x00U)
+        {
+          stpmic1_special_handling = 1;
+          stpmic1_i2c_add = PMIC_I2C_ADDRESS; /* initializing the dynamic address */
+        }
+        else
+        {
+          stpmic1_special_handling = 0;
+        }
         return PMIC_ERROR_NONE;
       }
     }

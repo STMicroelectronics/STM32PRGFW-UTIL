@@ -204,6 +204,9 @@ Otp_TypeDef OTP_Util_Read(void)
 #else
   uint32_t secR = 0;
   uint32_t lockStatus;
+  uint32_t stickyLockP;
+  uint32_t stickyLockW;
+  uint32_t stateError = HAL_BSEC_ERROR_NONE;
   uint32_t value = 0U;
   uint32_t SecMask = 0x00000001;
   uint32_t bootromcfg_9_OTP18 = 18U;
@@ -276,6 +279,15 @@ Otp_TypeDef OTP_Util_Read(void)
     statusR = 0;
 
 #if defined(BSEC_API_CHANGE)
+    valueR = 0U;
+    stickyLockP = 0U;
+    stickyLockW = 0U;
+    stickyLockR = 0U;
+    otpPermWLockR = 0U;
+    lockStatus = 0U;
+    stateError = HAL_BSEC_ERROR_NONE;
+
+    hbsec->ErrorCode = HAL_BSEC_ERROR_NONE;
     /* Read the OTP word */
     status = HAL_BSEC_OTP_Read(hbsec, otp_idx, &valueR);
 #else
@@ -306,26 +318,41 @@ Otp_TypeDef OTP_Util_Read(void)
     }
 
 #if defined(BSEC_API_CHANGE)
+    hbsec->ErrorCode = HAL_BSEC_ERROR_NONE;
     /* Get the lock status */
     status = HAL_BSEC_OTP_GetState(hbsec, otp_idx, &lockStatus);
-    stickyLockR = (lockStatus & HAL_BSEC_FUSE_RELOAD_LOCKED) ? (1 << 2):0UL;
-    otpPermWLockR = (lockStatus & HAL_BSEC_FUSE_LOCKED) ? OTP_PERM_LOCK:0UL;
+    stateError = hbsec->ErrorCode;
+
+    stickyLockP = (lockStatus & HAL_BSEC_FUSE_PROG_LOCKED) ? 1U:0UL;
+    stickyLockW = (lockStatus & HAL_BSEC_FUSE_WRITE_LOCKED) ? 1U:0UL;
+    stickyLockR = (lockStatus & HAL_BSEC_FUSE_RELOAD_LOCKED) ? 1U:0UL;
+    if ((status == HAL_OK) && (stateError == HAL_BSEC_ERROR_NONE) &&
+        ((lockStatus & HAL_BSEC_FUSE_LOCKED) != 0U))
+    {
+      otpPermWLockR = OTP_PERM_LOCK;
+    }
 #else
     /* Get the sticky lock status */
     status = HAL_BSEC_GetOtpStickyLockStatus(hbsec, otp_idx, &stickyLockR);
 #endif
 
+#if defined(BSEC_API_CHANGE)
+    if ((status != HAL_OK) || (stateError != HAL_BSEC_ERROR_NONE))
+#else
     /* Check the status */
     if (status != HAL_OK)
+#endif
     {
       /* Save status as lock error */
       statusR += OTP_LOCK_ERROR;
 
+#if !defined(BSEC_API_CHANGE)
       /* Save the otp value */
       Otp.OtpPart[otp_stat_idx] = statusR;
 
       /* Continue to the next otp */
       continue;
+#endif
     }
 #if !defined(BSEC_API_CHANGE)
     /* Get the permanent lock status */
@@ -343,9 +370,17 @@ Otp_TypeDef OTP_Util_Read(void)
       /* Continue to the next otp */
       continue;
     }
-#endif
+
     /* Set the otp status */
     Otp.OtpPart[otp_stat_idx] = (stickyLockR << OTP_STICKY_LOCK_POS) + (otpPermWLockR << OTP_PERM_LOCK_POS);
+#else
+    /* Set the otp status */
+    Otp.OtpPart[otp_stat_idx] = statusR +
+        (stickyLockP << OTP_STICKY_LOCK_POS) +
+        (stickyLockW << (OTP_STICKY_LOCK_POS + 1U)) +
+        (stickyLockR << (OTP_STICKY_LOCK_POS + 2U)) +
+        (otpPermWLockR << OTP_PERM_LOCK_POS);
+#endif
   }
 
   return Otp;

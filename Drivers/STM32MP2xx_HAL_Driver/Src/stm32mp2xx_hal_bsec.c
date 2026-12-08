@@ -86,6 +86,22 @@
   * @{
   */
 
+static uint32_t HAL_BSEC_IsFuseReloadable(uint32_t FuseId)
+{
+#if defined(STM32MP215Fxx)
+  if ((FuseId > 347U) || ((FuseId > 159U) && (FuseId < 168U)) ||
+      ((FuseId > 255U) && (FuseId < 260U)))
+#else
+  if ((FuseId > 359U) || ((FuseId > 151U) && (FuseId < 160U)) ||
+      ((FuseId > 255U) && (FuseId < 260U)))
+#endif
+  {
+    return 0U;
+  }
+
+  return 1U;
+}
+
 /**
   * @}
   */
@@ -297,6 +313,13 @@ HAL_StatusTypeDef HAL_BSEC_OTP_Read(BSEC_HandleTypeDef *const pHbsec, uint32_t F
 
   if (FuseId < BSEC_NB_FUSES)
   {
+    if (HAL_BSEC_IsFuseReloadable(FuseId) == 0U)
+    {
+      *pFuseData = 0U;
+      pHbsec->ErrorCode = HAL_BSEC_ERROR_NONE;
+      return HAL_OK;
+    }
+
     /* Reload the data :
        - Unshadowed fuse are not automatically reload and data no more available after register read
        - Shadowed fuse contains by default the shadow value in the register */
@@ -382,6 +405,12 @@ HAL_StatusTypeDef HAL_BSEC_OTP_Program(BSEC_HandleTypeDef *pHbsec, uint32_t Fuse
       {
         pHbsec->ErrorCode = HAL_BSEC_PROGFAIL_ERROR;
         return HAL_ERROR;
+      }
+
+      if (HAL_BSEC_IsFuseReloadable(FuseId) == 0U)
+      {
+        pHbsec->ErrorCode = HAL_BSEC_ERROR_NONE;
+        return HAL_OK;
       }
 
       /* Read back programmed data */
@@ -566,6 +595,7 @@ HAL_StatusTypeDef HAL_BSEC_OTP_GetState(BSEC_HandleTypeDef *const pHbsec, uint32
   uint32_t status_reg;
   uint32_t status_bit;
   uint32_t otpsr_reg;
+  uint32_t reloadable;
 
   /* Check the handle pointer */
   if (pHbsec == NULL)
@@ -584,6 +614,7 @@ HAL_StatusTypeDef HAL_BSEC_OTP_GetState(BSEC_HandleTypeDef *const pHbsec, uint32
   {
     status_reg = FuseId / 32U;
     status_bit = (uint32_t)(1UL << (FuseId % 32U));
+    reloadable = HAL_BSEC_IsFuseReloadable(FuseId);
 
     /* Initialize return value */
     *pState = 0U;
@@ -601,9 +632,14 @@ HAL_StatusTypeDef HAL_BSEC_OTP_GetState(BSEC_HandleTypeDef *const pHbsec, uint32
     }
 
     /* Check sticky reload lock */
-    if ((pHbsec->Instance->SRLOCKx[status_reg] & status_bit) != 0U)
+    if (((pHbsec->Instance->SRLOCKx[status_reg] & status_bit) != 0U) ||
+        (reloadable == 0U))
     {
       *pState |= HAL_BSEC_FUSE_RELOAD_LOCKED;
+      if (reloadable == 0U)
+      {
+        *pState |= HAL_BSEC_FUSE_WRITE_LOCKED;
+      }
     }
     else
     {
